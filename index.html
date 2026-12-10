@@ -32,6 +32,7 @@
       <a href="#/progress" data-nav="progress">Tiến độ của tôi</a>
     </nav>
     <div class="tools">
+      <a href="#/teacher" id="x-teacher-link" class="btn sm" style="white-space:nowrap;display:none">Khu vực giảng dạy</a>
       <a href="#/login" id="x-ua" class="btn sm" style="white-space:nowrap">Đăng nhập</a>
       <button class="iconbtn" id="snd" aria-pressed="false" title="Âm thanh phản hồi (đang tắt)" aria-label="Bật âm thanh phản hồi">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path id="sndwave" d="M22 9l-6 6M16 9l6 6"/></svg>
@@ -186,10 +187,47 @@ opportunity cost | chi phí cơ hội</textarea><div class="row" style="margin-t
 <div class="pills"><button id="x-rw1" role="tab" aria-selected="false">🃏 Lật thẻ ghép từ · 30 phút</button><button id="x-rw2" role="tab" aria-selected="false">🍋 Quầy nước chanh · 60 phút</button><button id="x-rw3" role="tab" aria-selected="false">🛋️ Phòng học của tôi · 90 phút</button></div>
 <label class="chk"><input type="checkbox" id="x-rwd"><span>Chế độ xem thử: mở khóa trò chơi mà không cần học đủ giờ (chỉ có ở bản xem thử).</span></label><div id="x-rwx"></div></div></section>
 
-  <!-- ========== ĐĂNG NHẬP ========== -->
-<section class="view xh" id="v-login"><h1>Đăng nhập</h1><p class="sub">Chỉ cần email. Hệ thống gửi một link đăng nhập vào hộp thư; lần đầu bấm link, tài khoản được tạo tự động. Không cần mật khẩu, không thu thập thêm thông tin cá nhân nào khác.</p>
-<div class="card" id="x-lf" style="max-width:440px"><label>Email<input class="fld" id="x-le" type="email" placeholder="ví dụ: ten@vnu.edu.vn" autocomplete="email"></label><button class="btn p" id="x-lb">Gửi link đăng nhập</button><div class="fb" id="x-lm"></div></div>
-<div class="card" id="x-lo" style="max-width:440px;display:none"><h3 id="x-lw"></h3><p class="sub">Tiến độ, xu và phòng học của bạn được lưu theo tài khoản này.</p><div class="row"><a class="btn p" href="#/progress" style="text-decoration:none">Xem tiến độ</a><button class="btn" id="x-lx">Đăng xuất</button></div></div></section>
+  <!-- ========== ĐĂNG NHẬP / ĐĂNG KÝ ========== -->
+<section class="view xh" id="v-login">
+  <h1>Tài khoản EconHub</h1>
+  <p class="sub">Đăng nhập bằng email và mật khẩu nếu bạn đã có tài khoản. Nếu chưa có, hãy đăng ký và chọn đúng vai trò của mình.</p>
+  <div class="card" id="x-lf" style="max-width:480px">
+    <div class="mode-tabs" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
+      <button type="button" class="mode-tab active" id="x-show-login" role="tab">Đăng nhập</button>
+      <button type="button" class="mode-tab" id="x-show-register" role="tab">Đăng ký tài khoản</button>
+    </div>
+    <form id="x-login-form">
+      <label>Email<input class="fld" id="x-le" type="email" placeholder="ví dụ: ten@vnu.edu.vn" autocomplete="email" required></label>
+      <label>Mật khẩu<input class="fld" id="x-lp" type="password" placeholder="Nhập mật khẩu" autocomplete="current-password" required></label>
+      <button class="btn p" id="x-login-btn" type="button">Đăng nhập</button>
+    </form>
+    <form id="x-register-form" style="display:none">
+      <label>Email<input class="fld" id="x-re" type="email" placeholder="ví dụ: ten@vnu.edu.vn" autocomplete="email" required></label>
+      <label>Mật khẩu<input class="fld" id="x-rp" type="password" placeholder="Ít nhất 8 ký tự" autocomplete="new-password" minlength="8" required></label>
+      <label>Nhập lại mật khẩu<input class="fld" id="x-rpc" type="password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" minlength="8" required></label>
+      <label>Vai trò
+        <select class="fld" id="x-rrole" required>
+          <option value="student">Sinh viên</option>
+          <option value="teacher">Giáo viên</option>
+        </select>
+      </label>
+      <button class="btn p" id="x-register-btn" type="button">Tạo tài khoản</button>
+    </form>
+    <div class="fb" id="x-lm" role="status" aria-live="polite"></div>
+  </div>
+  <div class="card" id="x-lo" style="max-width:480px;display:none">
+    <h3 id="x-lw"></h3><p class="sub">Tiến độ, xu và phòng học của bạn được lưu theo tài khoản này.</p>
+    <p class="sub" id="x-lrole"></p>
+    <div class="row"><a class="btn p" href="#/progress" style="text-decoration:none">Xem tiến độ</a><a class="btn" id="x-teacher-shortcut" href="#/teacher" style="display:none;text-decoration:none">Khu vực giảng dạy</a><button class="btn" id="x-lx">Đăng xuất</button></div>
+  </div>
+</section>
+
+  <!-- ========== KHU VỰC GIẢNG DẠY RIÊNG ========== -->
+  <section class="view" id="v-teacher">
+    <h1 style="font-size:26px;margin-bottom:6px">Khu vực giảng dạy</h1>
+    <p class="mute" style="margin:0 0 16px">Dành cho giáo viên. Giáo viên chỉ quản lý bài giảng và bài tập do chính mình đăng.</p>
+    <div id="admBox"></div>
+  </section>
 
   <!-- ========== AI SLIDE & BOOK TUTOR ========== -->
   <section class="view" id="v-tutor" aria-label="AI Study & Tutor Hub"><div id="eh-tutor"></div></section>
@@ -215,7 +253,7 @@ opportunity cost | chi phí cơ hội</textarea><div class="row" style="margin-t
   <section class="view" id="v-admin">
     <h1 style="font-size:26px;margin-bottom:6px">Khu vực nhóm biên soạn</h1>
     <p class="mute" style="margin:0 0 16px">Chỉ tài khoản quản trị mới có quyền truy cập.</p>
-    <div id="admBox"></div>
+    <div id="editorBox"></div>
   </section>
 </main>
 

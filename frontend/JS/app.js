@@ -133,7 +133,7 @@ rebuild();
 /* ================= ĐIỀU HƯỚNG (hash router) ================= */
 function route(){
   const h=location.hash.replace(/^#\/?/,"");const [page,arg]=h.split("/");
-  const name=page==="lesson"?"lesson":page==="practice"?"practice":page==="review"?"review":page==="progress"?"progress":page==="admin"?"admin":page==="english"?"english":page==="study"?"study":page==="login"?"login":page==="tutor"?"tutor":"home";
+  const name=page==="lesson"?"lesson":page==="practice"?"practice":page==="review"?"review":page==="progress"?"progress":page==="admin"?"admin":page==="teacher"?"teacher":page==="english"?"english":page==="study"?"study":page==="login"?"login":page==="tutor"?"tutor":"home";
   $$(".view").forEach(v=>v.classList.toggle("on",v.id==="v-"+name));
   const navName=name==="lesson"?"home":name;
   $$("[data-nav]").forEach(a=>{if(a.dataset.nav===navName)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
@@ -145,7 +145,7 @@ function route(){
   if(name==="study"&&window.xhStudy)xhStudy();
   if(name==="login"&&window.xhLogin)xhLogin();
   if(name==="tutor"){window.xhTutor&&xhTutor()}else if(window.EHTutor)EHTutor.stop();
-  if(name==="admin")renderAdm();
+  if(name==="admin"||name==="teacher")renderAdm();
   window.scrollTo(0,0);
 }
 window.addEventListener("hashchange",route);
@@ -430,7 +430,7 @@ function finish(r){
 let currentExamCourse = "Microeconomics", examTimer = null, timeLeft = 900;
 let pendingEditEx = null;
 let EX_ROWS = [], exErr = null, exReady = false, currentExamId = null, admTab = "lessons";
-const fromEx = r => ({ id: r.id, course: r.course, title: r.title, mcq: r.mcq || [], essay: r.essay || [] });
+const fromEx = r => ({ id: r.id, course: r.course, title: r.title, mcq: r.mcq || [], essay: r.essay || [], createdBy: r.created_by || null });
 /* Danh sách đề của 1 học phần: ưu tiên dữ liệu trên Supabase; nếu chưa có bảng/chưa có đề nào thì dùng đề mẫu trong code */
 function getExams(course) {
   if (!exErr && EX_ROWS.length) return EX_ROWS.filter(x => x.course === course);
@@ -460,9 +460,9 @@ function renderPractice() {
     ? `<div class="chips" id="pExamPick" role="group" aria-label="Chọn bài tập" style="margin-bottom:12px">${list.map(x => `<button class="chip" type="button" aria-pressed="${String(x.id) === String(currentExamId)}" data-id="${esc(x.id)}">${esc(x.title)}</button>`).join("")}</div>`
     : "";
 
-  const admBar = (user && isAdmin)
-    ? `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;margin-bottom:12px"><span class="mute" style="font-size:13px">Chế độ quản trị:</span>${
-        !exam.raw ? `<button class="btn ghost sm" type="button" id="pxEdit">Sửa bài này</button>` : (!exErr ? `<button class="btn ghost sm" type="button" id="pxSeed">Nhập đề mẫu vào hệ thống để sửa</button>` : "")
+  const admBar = (user && isStaff)
+    ? `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;margin-bottom:12px"><span class="mute" style="font-size:13px">Chế độ ${isAdmin?"quản trị":"giảng dạy"}:</span>${
+        !exam.raw ? (canEdit(exam) ? `<button class="btn ghost sm" type="button" id="pxEdit">Sửa bài này</button>` : "") : (!exErr && isAdmin ? `<button class="btn ghost sm" type="button" id="pxSeed">Nhập đề mẫu vào hệ thống để sửa</button>` : "")
       }<button class="btn sm" type="button" id="pxNew">+ Thêm bài tập</button></div>`
     : "";
 
@@ -670,19 +670,33 @@ const sb = (CFG.url && CFG.key && typeof supabase !== "undefined")
       global: { headers: { 'Cache-Control': 'no-cache, no-store' } }
     }) 
   : null;
-let user=null, isAdmin=false;
-/* Kiểm tra tài khoản đang đăng nhập có nằm trong bảng admins không (hàm is_admin() trên Supabase).
-   Nếu chưa tạo hàm này thì tạm coi là admin ở giao diện; quyền ghi thật vẫn do policy trên Supabase quyết định. */
+let user=null, isAdmin=false, isStaff=false, userRole="student";
+/* Ba vai trò: student (sinh viên, mặc định) · teacher (giáo viên) · editor (nhóm biên soạn).
+   Vai trò lấy từ hàm my_role() trên Supabase (xem roles.sql). Nếu hàm chưa có hoặc lỗi thì coi là sinh viên (không mở quyền).
+   Quyền ghi thật vẫn do policy (RLS) trên Supabase quyết định; giao diện chỉ ẩn/hiện nút cho gọn. */
+const ROLE_VI={student:"Sinh viên",teacher:"Giáo viên",editor:"Nhóm biên soạn"};
 async function checkAdmin(){
-  if(!sb||!user){isAdmin=false;return}
-  try{const r=await sb.rpc("is_admin");isAdmin=r.error?true:r.data===true}catch(e){isAdmin=true}
+  userRole="student";
+  if(sb&&user){
+    try{const r=await sb.rpc("my_role");if(!r.error&&ROLE_VI[r.data])userRole=r.data}catch(e){}
+  }
+  isAdmin=userRole==="editor";
+  isStaff=userRole==="editor"||userRole==="teacher";
+  applyRoleUI();
+}
+/* Nhóm biên soạn sửa được mọi thứ; giáo viên chỉ sửa/xóa bài do chính mình đăng */
+const canEdit=x=>!!x&&(isAdmin||(isStaff&&!!user&&x.createdBy===user.id));
+function applyRoleUI(){
+  $$("[data-staff]").forEach(a=>{a.style.display=isStaff?"":"none";a.textContent=isAdmin?"Quản trị":"Giảng dạy"});
+  const w=$("#x-lrole");if(w)w.textContent=user?"Vai trò: "+ROLE_VI[userRole]:"";
+  // Khu vực nhóm biên soạn giữ nguyên tiêu đề/nghiệp vụ gốc; giáo viên dùng route #/teacher riêng.
 }
 function rerenderAuth(){
-  window.xhAuth&&xhAuth();
-  if($("#v-admin").classList.contains("on"))renderAdm();
+  window.xhAuth&&xhAuth();applyRoleUI();
+  if($("#v-admin").classList.contains("on")||$("#v-teacher").classList.contains("on"))renderAdm();
   if($("#v-practice").classList.contains("on"))renderPractice();
 }
-const fromRow=r=>({id:r.id,course:r.course,title:r.title,min:r.minutes,videoId:r.video_id||"",videoUrl:r.video_url||"",terms:r.terms||[],sum:r.sum||"",q:r.q||"",o:r.o||[],a:r.a||0,questions:r.questions||[]});
+const fromRow=r=>({id:r.id,course:r.course,title:r.title,min:r.minutes,videoId:r.video_id||"",videoUrl:r.video_url||"",terms:r.terms||[],sum:r.sum||"",q:r.q||"",o:r.o||[],a:r.a||0,questions:r.questions||[],createdBy:r.created_by||null});
 async function loadExercises(){
   if(!sb){exErr="chưa kết nối Supabase";EX_ROWS=[];return}
   try{
@@ -741,24 +755,37 @@ window.onbeforeunload = (e) => {
 };
 
 function renderAdm(){
-  const b=$("#admBox");
-  if(!sb){b.innerHTML='<div class="card adm-form"><p class="mute" style="margin:0">Chưa kết nối Supabase. Điền <b>CFG.url</b> và <b>CFG.key</b> trong index.html.</p></div>';return}
+  const teacherRoute=location.hash.replace(/^#\/?/,"").split("/")[0]==="teacher";
+  const b=teacherRoute?$("#admBox"):$("#editorBox");
+  if(!sb){b.innerHTML='<div class="card adm-form"><p class="mute" style="margin:0">Chưa kết nối Supabase. Kiểm tra cấu hình máy chủ trong app.js.</p></div>';return}
+  if(teacherRoute&&!user){
+    b.innerHTML='<div class="card adm-form" style="max-width:480px"><p>Đây là khu vực giảng dạy dành riêng cho tài khoản Giáo viên.</p><a class="btn p" href="#/login">Đăng nhập / đăng ký</a></div>';return;
+  }
+  if(teacherRoute&&userRole!=="teacher"){
+    b.innerHTML=`<div class="card adm-form" style="max-width:480px"><p><b>Tài khoản hiện tại: ${esc(ROLE_VI[userRole]||"Sinh viên")}.</b></p><p class="mute">Khu vực này chỉ dành cho Giáo viên. Nhóm biên soạn sử dụng khu vực riêng.</p><a class="btn" href="#/login">Đổi tài khoản</a></div>`;return;
+  }
+  if(!teacherRoute&&user&&userRole!=="editor"){
+    b.innerHTML=`<div class="card adm-form" style="max-width:480px"><p><b>Tài khoản ${esc(user.email)} không thuộc nhóm biên soạn.</b></p><p class="mute">Giáo viên sử dụng khu vực giảng dạy riêng; sinh viên chỉ xem bài học và làm bài tập.</p><a class="btn p" href="${userRole==="teacher"?"#/teacher":"#/"}">${userRole==="teacher"?"Đến khu vực giảng dạy":"Về trang chủ"}</a></div>`;return;
+  }
   if(!user){
-    b.innerHTML='<form class="card adm-form" id="lf" style="max-width:400px"><label>Email quản trị<input name="em" type="email" required autocomplete="username"></label><label>Mật khẩu<input name="pw" type="password" required autocomplete="current-password"></label><button class="btn" type="submit">Đăng nhập</button></form>';
-    $("#lf").onsubmit=async e=>{e.preventDefault();const f=e.target.elements;const r=await sb.auth.signInWithPassword({email:f.em.value,password:f.pw.value});if(r.error)toast("Không có quyền đăng nhập")};
+    b.innerHTML='<form class="card adm-form" id="lf" style="max-width:400px"><label>Email nhóm biên soạn<input name="em" type="email" required autocomplete="username"></label><label>Mật khẩu<input name="pw" type="password" required autocomplete="current-password"></label><button class="btn" type="submit">Đăng nhập</button></form>';
+    $("#lf").onsubmit=async e=>{e.preventDefault();const f=e.target.elements;const r=await sb.auth.signInWithPassword({email:f.em.value,password:f.pw.value});if(r.error)toast("Không có quyền đăng nhập: "+r.error.message)};
     return;
   }
-  if(!isAdmin){
-    b.innerHTML=`<div class="card adm-form" style="max-width:480px"><p style="margin:0"><b>Tài khoản ${esc(user.email)} không có quyền quản trị.</b></p><p class="mute" style="margin:0">Chỉ admin mới được thêm, sửa, xóa bài học và bài tập. Hãy đăng xuất và đăng nhập bằng tài khoản admin.</p><div><button class="btn ghost sm" id="lo">Đăng xuất</button></div></div>`;
+  if(!isStaff){
+    b.innerHTML=`<div class="card adm-form" style="max-width:480px"><p style="margin:0"><b>Tài khoản ${esc(user.email)} đang là Sinh viên.</b></p><p class="mute" style="margin:0">Sinh viên xem bài giảng và làm bài tập bình thường. Chỉ giáo viên và nhóm biên soạn mới được đăng bài. Nếu bạn là giáo viên, hãy nhờ nhóm biên soạn cấp quyền cho email này.</p><div><button class="btn ghost sm" id="lo">Đăng xuất</button></div></div>`;
     $("#lo").onclick=()=>sb.auth.signOut();
     return;
   }
-  b.innerHTML=`<p class="mute">Đang đăng nhập: ${esc(user.email)} <button class="btn ghost sm" id="lo">Đăng xuất</button></p>
+  if(!isAdmin&&admTab!=="lessons"&&admTab!=="exercises")admTab="lessons";
+  b.innerHTML=`<p class="mute">Đang đăng nhập: ${esc(user.email)} · ${ROLE_VI[userRole]} <button class="btn ghost sm" id="lo">Đăng xuất</button></p>
   <div class="mode-tabs" role="tablist" id="admTabs"><button class="mode-tab${admTab==="lessons"?" active":""}" role="tab" data-t="lessons">Thêm bài học</button><button class="mode-tab${admTab==="exercises"?" active":""}" role="tab" data-t="exercises">Thêm bài tập</button><button class="mode-tab${admTab==="en_g"?" active":""}" role="tab" data-t="en_g">Ngữ pháp</button><button class="mode-tab${admTab==="en_v"?" active":""}" role="tab" data-t="en_v">Từ vựng</button><button class="mode-tab${admTab==="en_q"?" active":""}" role="tab" data-t="en_q">Quiz Tiếng Anh</button><button class="mode-tab${admTab==="games"?" active":""}" role="tab" data-t="games">Trò chơi & phần thưởng</button><button class="mode-tab${admTab==="mini"?" active":""}" role="tab" data-t="mini">Shark Tank & Office</button><button class="mode-tab${admTab==="feedback"?" active":""}" role="tab" data-t="feedback">📬 Góp ý</button><button class="mode-tab${admTab==="studio"?" active":""}" role="tab" data-t="studio">🎬 Lecture Studio</button></div>
   <div id="admPane"></div>`;
   $("#lo").onclick=()=>sb.auth.signOut();
+  if(isAdmin)$("#admTabs").insertAdjacentHTML("beforeend",'<button class="mode-tab'+(admTab==="roles"?" active":"")+'" role="tab" data-t="roles">👥 Vai trò</button>');
+  else $$("#admTabs button").forEach(t=>{if(t.dataset.t!=="lessons"&&t.dataset.t!=="exercises")t.remove()});
   $("#admTabs").onclick=e=>{const t=e.target.closest("button");if(!t||t.dataset.t===admTab)return;admTab=t.dataset.t;renderAdm()};
-  if(admTab==="studio"){window.xhStudio&&xhStudio($("#admPane"))}else if(admTab==="feedback"){window.xhFeedbackAdmin&&xhFeedbackAdmin($("#admPane"))}else if(/^en_|^games$|^mini$/.test(admTab)){window.xhAdmin&&xhAdmin(admTab,$("#admPane"))}else if(admTab==="exercises")renderAdmEx();else renderAdmLessons();
+  if(admTab==="roles"){renderAdmRoles()}else if(admTab==="studio"){window.xhStudio&&xhStudio($("#admPane"))}else if(admTab==="feedback"){window.xhFeedbackAdmin&&xhFeedbackAdmin($("#admPane"))}else if(/^en_|^games$|^mini$/.test(admTab)){window.xhAdmin&&xhAdmin(admTab,$("#admPane"))}else if(admTab==="exercises")renderAdmEx();else renderAdmLessons();
 }
 
 function renderAdmLessons(){
@@ -786,7 +813,7 @@ D. Đáp án D"></textarea>
   </label>
 
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" type="submit">Lưu bài</button></div></form>
-  <h2 style="font-size:18px;margin:0 0 10px">Bài đã đăng (${LESSONS.length})</h2><div id="al">${LESSONS.map(l=>`<div class="card adm-row"><span>${esc(l.title)} <small class="mute">· ${esc(courseVi(l.course))}${l.videoId||l.videoUrl?"":" · chưa có video"}</small></span><span style="display:flex;gap:6px"><button class="btn ghost sm" data-e="${l.id}">Sửa</button><button class="btn bad sm" data-d="${l.id}">Xóa</button></span></div>`).join("")||'<p class="mute">Chưa có bài nào.</p>'}</div>`;
+  <h2 style="font-size:18px;margin:0 0 10px">Bài đã đăng (${LESSONS.length})</h2><div id="al">${LESSONS.map(l=>`<div class="card adm-row"><span>${esc(l.title)} <small class="mute">· ${esc(courseVi(l.course))}${l.videoId||l.videoUrl?"":" · chưa có video"}</small></span><span style="display:flex;gap:6px">${canEdit(l)?`<button class="btn ghost sm" data-e="${l.id}">Sửa</button><button class="btn bad sm" data-d="${l.id}">Xóa</button>`:'<small class="mute">Bài của người khác</small>'}</span></div>`).join("")||'<p class="mute">Chưa có bài nào.</p>'}</div>`;
   
   $("#af").onsubmit=saveLesson;
   
@@ -799,6 +826,7 @@ D. Đáp án D"></textarea>
 
 function editLesson(id){
   const l = LESSONS.find(x => x.id === id), f = $("#af").elements;
+  if(!canEdit(l))return toast("Bạn chỉ sửa được bài do chính mình đăng.");
   f.lid.value = l.id; 
   f.old.value = l.videoUrl || ""; 
   f.title.value = l.title; 
@@ -835,8 +863,9 @@ function videoPathFromUrl(url){
 }
 
 async function delLesson(id){
-  if(!confirm("Xóa bài giảng này?"))return;
   const l=LESSONS.find(x=>x.id===id);
+  if(!canEdit(l))return toast("Bạn chỉ xóa được bài do chính mình đăng.");
+  if(!confirm("Xóa bài giảng này?"))return;
   const path=videoPathFromUrl(l&&l.videoUrl);
   const r=await sb.from("lessons").delete().eq("id",id);
   if(r.error)return toast("Lỗi: "+r.error.message);
@@ -854,6 +883,7 @@ async function saveLesson(e) {
   btn.disabled = true;
   
   try {
+    if(f.lid.value&&!canEdit(LESSONS.find(x=>x.id===+f.lid.value)))throw new Error("Bạn chỉ sửa được bài do chính mình đăng.");
     let url = f.old.value;
     const file = f.file.files[0];
     
@@ -935,6 +965,32 @@ async function saveLesson(e) {
   }
 }
 
+/* ================= QUẢN LÝ VAI TRÒ (chỉ nhóm biên soạn) ================= */
+async function renderAdmRoles(){
+  const b=$("#admPane");
+  b.innerHTML='<div class="card adm-form"><p class="mute" style="margin:0">Đang tải danh sách tài khoản...</p></div>';
+  const r=await sb.from("profiles").select("id,email,role,created_at").order("created_at",{ascending:false});
+  if(r.error){
+    b.innerHTML=`<div class="card adm-form"><p style="margin:0"><b>Chưa đọc được bảng "profiles".</b> (${esc(r.error.message)})</p><p class="mute" style="margin:0">Hãy chạy file <b>roles.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.</p></div>`;
+    return;
+  }
+  const rows=r.data||[];
+  b.innerHTML=`<div class="card adm-form"><p class="mute" style="margin:0">Tài khoản mới đăng nhập mặc định là <b>Sinh viên</b>. Giáo viên cần đăng nhập bằng email ít nhất một lần thì mới xuất hiện ở đây; khi đó chọn vai trò <b>Giáo viên</b>. Bạn không thể tự đổi vai trò của chính mình.</p><input class="fld" id="rlq" placeholder="Tìm theo email..." style="margin:0"></div><h2 style="font-size:18px;margin:0 0 10px">Tài khoản (${rows.length})</h2><div id="rll"></div>`;
+  const draw=()=>{
+    const q=($("#rlq").value||"").trim().toLowerCase();
+    $("#rll").innerHTML=rows.filter(p=>!q||(p.email||"").toLowerCase().includes(q)).map(p=>`<div class="card adm-row"><span>${esc(p.email||p.id)}</span><span>${p.id===user.id?`<small class="mute">${ROLE_VI[p.role]} (bạn)</small>`:`<select data-id="${p.id}">${Object.keys(ROLE_VI).map(k=>`<option value="${k}"${p.role===k?" selected":""}>${ROLE_VI[k]}</option>`).join("")}</select>`}</span></div>`).join("")||'<p class="mute">Không có tài khoản nào.</p>';
+  };
+  draw();
+  $("#rlq").oninput=draw;
+  $("#rll").onchange=async e=>{
+    const sel=e.target.closest("select[data-id]");if(!sel)return;
+    const p=rows.find(x=>x.id===sel.dataset.id),old=p.role;
+    const res=await sb.rpc("set_user_role",{target:p.id,new_role:sel.value});
+    if(res.error){sel.value=old;return toast("Lỗi: "+res.error.message)}
+    p.role=sel.value;toast("Đã đổi "+(p.email||"tài khoản")+" thành "+ROLE_VI[p.role]);
+  };
+}
+
 /* ================= BÀI TẬP (bảng "exercises") ================= */
 const EX_DRAFT_KEY = "econhub_admin_ex_draft";
 const EX_SQL = `create table public.exercises (
@@ -947,7 +1003,8 @@ const EX_SQL = `create table public.exercises (
 );
 alter table public.exercises enable row level security;
 create policy "exercises public read" on public.exercises for select using (true);
-create policy "exercises admin write" on public.exercises for all to authenticated using (true) with check (true);`;
+create policy "exercises admin write" on public.exercises for all to authenticated using (true) with check (true);
+-- Sau khi tạo bảng, chạy thêm file roles.sql để phân quyền theo vai trò.`;
 
 const LETTERS = "ABCDEF";
 const OPT_RE = /^\s*\*?\s*[A-Fa-f]\s*[.):]\s*|^\s*\*?\s*[A-Fa-f]\s+-\s+/;
@@ -1078,7 +1135,7 @@ Câu tự luận 2
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" type="submit">Lưu bài tập</button><button class="btn ghost" type="button" id="exReset">Xóa form / thêm mới</button></div>
   </form>
   <h2 style="font-size:18px;margin:0 0 10px">Bài tập đã đăng (${EX_ROWS.length})</h2>
-  <div id="exl">${EX_ROWS.map(x => `<div class="card adm-row"><span>${esc(x.title)} <small class="mute">· ${esc(courseVi(x.course))} · ${x.mcq.length} trắc nghiệm · ${x.essay.length} tự luận</small></span><span style="display:flex;gap:6px"><button class="btn ghost sm" data-e="${x.id}">Sửa</button><button class="btn bad sm" data-d="${x.id}">Xóa</button></span></div>`).join("")}</div>`;
+  <div id="exl">${EX_ROWS.map(x => `<div class="card adm-row"><span>${esc(x.title)} <small class="mute">· ${esc(courseVi(x.course))} · ${x.mcq.length} trắc nghiệm · ${x.essay.length} tự luận</small></span><span style="display:flex;gap:6px">${canEdit(x)?`<button class="btn ghost sm" data-e="${x.id}">Sửa</button><button class="btn bad sm" data-d="${x.id}">Xóa</button>`:'<small class="mute">Bài của người khác</small>'}</span></div>`).join("")}</div>`;
 
   $("#ef").onsubmit = saveExercise;
   $("#exReset").onclick = () => { $("#ef").reset(); $("#ef").elements.eid.value = ""; store.set(EX_DRAFT_KEY, null); };
@@ -1095,6 +1152,7 @@ Câu tự luận 2
 
 function editExercise(id) {
   const x = EX_ROWS.find(r => r.id === id); if (!x) return;
+  if (!canEdit(x)) return toast("Bạn chỉ sửa được bài tập do chính mình đăng.");
   const f = $("#ef").elements;
   f.eid.value = x.id; f.title.value = x.title; f.course.value = x.course;
   f.mcq.value = mcqToText(x.mcq); f.essay.value = essayToText(x.essay);
@@ -1103,6 +1161,7 @@ function editExercise(id) {
 }
 
 async function delExercise(id) {
+  if (!canEdit(EX_ROWS.find(r => r.id === id))) return toast("Bạn chỉ xóa được bài tập do chính mình đăng.");
   if (!confirm("Xóa bài tập này?")) return;
   const r = await sb.from("exercises").delete().eq("id", id);
   if (r.error) return toast("Lỗi: " + r.error.message);
@@ -1122,6 +1181,7 @@ async function saveExercise(e) {
   try {
     const row = { title: f.title.value.trim(), course: f.course.value, mcq, essay };
     const id = f.eid.value;
+    if (id && !canEdit(EX_ROWS.find(r => r.id === +id))) throw new Error("Bạn chỉ sửa được bài tập do chính mình đăng.");
     const r = id ? await sb.from("exercises").update(row).eq("id", +id) : await sb.from("exercises").insert(row);
     if (r.error) throw r.error;
     store.set(EX_DRAFT_KEY, null);
@@ -1202,20 +1262,69 @@ let qi=0,sc=0,done=false;
 let U=null;
 const UK=()=>'eh_en_quiz:'+U.code;
 const XK=()=>(U?U.code:'guest');
-function renderUser(){$('x-ua').textContent=U?(U.name.split('@')[0]+' ▾'):'Đăng nhập';$('x-lf').style.display=U?'none':'block';$('x-lo').style.display=U?'block':'none';if(U)$('x-lw').textContent='Xin chào, '+U.name}
+function renderUser(){
+ $('x-ua').textContent=U?(U.name.split('@')[0]+' ▾'):'Đăng nhập';
+ $('x-lf').style.display=U?'none':'block';
+ $('x-lo').style.display=U?'block':'none';
+ if(U)$('x-lw').textContent='Xin chào, '+U.name;
+ const teacher=!!U&&userRole==='teacher';
+ if($('x-teacher-link'))$('x-teacher-link').style.display=teacher?'':'none';
+ if($('x-teacher-shortcut'))$('x-teacher-shortcut').style.display=teacher?'':'none';
+ if(U&&$('x-lrole'))$('x-lrole').textContent='Vai trò: '+(ROLE_VI[userRole]||'Sinh viên');
+}
 function renderLogin(){renderUser()}
 window.xhLogin=renderLogin;
-function xhAuth(){const u=(typeof user!=='undefined')?user:null;U=u?{code:u.id,name:u.email||'tài khoản'}:null;renderUser();
- if($('v-study').classList.contains('on'))renderStudy();if($('v-progress').classList.contains('on'))showProgress()}
+function xhAuth(){
+ const u=(typeof user!=='undefined')?user:null;
+ U=u?{code:u.id,name:u.email||'tài khoản'}:null;
+ renderUser();
+ if($('v-study').classList.contains('on'))renderStudy();
+ if($('v-progress').classList.contains('on'))showProgress();
+}
 window.xhAuth=xhAuth;
-$('x-lb').onclick=async()=>{const em=$('x-le').value.trim(),m=$('x-lm');m.style.color='var(--bad)';m.textContent='';
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){m.textContent='Email chưa hợp lệ.';return}
- if(typeof sb==='undefined'||!sb){m.textContent='Chưa kết nối được máy chủ đăng nhập. Hãy thử lại sau.';return}
- $('x-lb').disabled=true;let r;try{r=await sb.auth.signInWithOtp({email:em,options:{shouldCreateUser:true,emailRedirectTo:location.origin+location.pathname}})}catch(e){r={error:e}}$('x-lb').disabled=false;
- if(r&&r.error){m.textContent='Không gửi được link: '+(r.error.message||r.error);return}
- m.style.color='var(--ok)';m.textContent='Đã gửi link đăng nhập tới '+em+'. Mở email và bấm vào link để vào EconHub (kiểm tra cả thư rác).'};
-$('x-le').onkeydown=e=>{if(e.key==='Enter')$('x-lb').click()};
+
+const authMessage=(message,ok=false)=>{
+ const m=$('x-lm');m.style.color=ok?'var(--ok)':'var(--bad)';m.textContent=message;
+};
+$('x-login-form').onsubmit=e=>{e.preventDefault();$('x-login-btn').click()};
+$('x-register-form').onsubmit=e=>{e.preventDefault();$('x-register-btn').click()};
+$('x-login-btn').onclick=async()=>{
+ const email=$('x-le').value.trim(),password=$('x-lp').value;
+ if(!email||!password)return authMessage('Vui lòng nhập email và mật khẩu.');
+ if(!sb)return authMessage('Chưa kết nối được máy chủ đăng nhập.');
+ const btn=$('x-login-btn');btn.disabled=true;
+ try{
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error)authMessage('Đăng nhập thất bại: '+error.message);
+  else authMessage('Đăng nhập thành công.',true);
+ }catch(e){authMessage('Có lỗi khi đăng nhập: '+(e.message||e))}
+ finally{btn.disabled=false}
+};
+$('x-register-btn').onclick=async()=>{
+ const email=$('x-re').value.trim(),password=$('x-rp').value,confirm=$('x-rpc').value,role=$('x-rrole').value;
+ if(!email||!password||!confirm)return authMessage('Vui lòng điền đủ thông tin đăng ký.');
+ if(password.length<8)return authMessage('Mật khẩu cần có ít nhất 8 ký tự.');
+ if(password!==confirm)return authMessage('Mật khẩu xác nhận không khớp.');
+ if(!['student','teacher'].includes(role))return authMessage('Vai trò đăng ký không hợp lệ.');
+ if(!sb)return authMessage('Chưa kết nối được máy chủ đăng nhập.');
+ const btn=$('x-register-btn');btn.disabled=true;
+ try{
+  const {data,error}=await sb.auth.signUp({email,password,options:{data:{role}}});
+  if(error)authMessage('Đăng ký thất bại: '+error.message);
+  else if(data.session)authMessage('Đăng ký thành công! Bạn đã đăng nhập.',true);
+  else authMessage('Đã gửi email xác nhận tới '+email+'. Hãy xác nhận email, sau đó quay lại đăng nhập.',true);
+ }catch(e){authMessage('Có lỗi khi đăng ký: '+(e.message||e))}
+ finally{btn.disabled=false}
+};
 $('x-lx').onclick=async()=>{try{await sb.auth.signOut()}catch(e){}U=null;renderUser()};
+$('x-show-register').onclick=()=>{
+ $('x-login-form').style.display='none';$('x-register-form').style.display='block';
+ $('x-show-login').classList.remove('active');$('x-show-register').classList.add('active');authMessage('');
+};
+$('x-show-login').onclick=()=>{
+ $('x-register-form').style.display='none';$('x-login-form').style.display='block';
+ $('x-show-register').classList.remove('active');$('x-show-login').classList.add('active');authMessage('');
+};
 function save(){markQ();if(sc===Q.length)confetti();if(!U){$('x-qf').textContent='Đăng nhập để lưu kết quả này vào tiến độ của bạn.';return}try{localStorage.setItem(UK(),JSON.stringify({sc,t:Q.length}))}catch(e){}}
 function rq(){done=false;$('x-qf').textContent='';$('x-qn').disabled=true;$('x-qn').textContent=qi===Q.length-1?'Xem kết quả':'Câu tiếp theo';$('x-qp').textContent='Câu '+(qi+1)+' / '+Q.length+' · Điểm: '+sc;$('x-qq').textContent=Q[qi][0];$('x-qo').innerHTML='';
 Q[qi][1].forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>{if(done)return;done=true;const c=Q[qi][2];$('x-qo').children[c].classList.add('ok');if(i===c){sc++;xhAns(true);$('x-qf').textContent='Chính xác!'}else{xhAns(false);b.classList.add('no');$('x-qf').textContent='Chưa đúng. Đáp án: '+Q[qi][1][c]}$('x-qn').disabled=false};$('x-qo').appendChild(b)})}
@@ -1796,6 +1905,6 @@ pullLessons();
 })();
 (async()=>{
   route();
-  if(sb){try{const s=await sb.auth.getSession();user=s.data.session?s.data.session.user:null;await checkAdmin();window.xhAuth&&xhAuth();sb.auth.onAuthStateChange((_,s)=>{user=s?s.user:null;isAdmin=false;rerenderAuth();setTimeout(()=>checkAdmin().then(rerenderAuth),0)})}catch(e){}}
+  if(sb){try{const s=await sb.auth.getSession();user=s.data.session?s.data.session.user:null;await checkAdmin();window.xhAuth&&xhAuth();sb.auth.onAuthStateChange((_,s)=>{user=s?s.user:null;isAdmin=false;isStaff=false;userRole="student";rerenderAuth();setTimeout(()=>checkAdmin().then(rerenderAuth),0)})}catch(e){}}
   await loadData();
 })();
