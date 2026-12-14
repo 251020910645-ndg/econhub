@@ -362,7 +362,6 @@ footer a{color:var(--mute)}
 nav.desk a{white-space:nowrap;padding:8px 11px;font-size:14px}@media(max-width:1399px){header .logo small{display:none}}
 #admTabs{flex-wrap:wrap}
 nav.tabbar{grid-template-columns:repeat(5,minmax(0,1fr))}
-nav.desk a.new:after{content:"Mới";margin-left:6px;font-size:10px;background:var(--amber);color:#13233D;padding:1px 6px;border-radius:99px;vertical-align:middle}
 .xh h1{font-size:clamp(22px,4vw,30px);margin:0 0 6px}
 .xh h2{font-size:1.2rem;margin:26px 0 12px}
 .xh .sub{color:var(--muted);margin:0 0 18px}

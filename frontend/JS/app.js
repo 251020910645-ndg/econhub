@@ -880,7 +880,7 @@ async function delLesson(id){
 async function saveLesson(e) {
   e.preventDefault();
   const f = e.target.elements, btn = e.target.querySelector("[type=submit]");
-  btn.disabled = true;
+  const btnTxt = btn.textContent; btn.disabled = true;
   
   try {
     if(f.lid.value&&!canEdit(LESSONS.find(x=>x.id===+f.lid.value)))throw new Error("Bạn chỉ sửa được bài do chính mình đăng.");
@@ -899,15 +899,18 @@ async function saveLesson(e) {
 
       if (urlError) throw urlError;
 
-      const uploadResponse = await fetch(uploadData.signedUrl, {
-        method: 'PUT',
-        headers: { 'Content-Type': file.type || 'video/mp4' },
-        body: file
+            const mb = n => (n / 1048576).toFixed(1);
+      await new Promise((res, rej) => {
+        const x = new XMLHttpRequest();
+        x.open('PUT', uploadData.signedUrl);
+        x.setRequestHeader('Content-Type', file.type || 'video/mp4');
+        x.upload.onprogress = ev => {
+          if (ev.lengthComputable) btn.textContent = 'Đang tải video… ' + Math.round(ev.loaded * 100 / ev.total) + '% (' + mb(ev.loaded) + '/' + mb(ev.total) + ' MB)';
+        };
+        x.onload = () => (x.status >= 200 && x.status < 300) ? res() : rej(new Error('Upload thất bại: ' + (x.statusText || x.status)));
+        x.onerror = () => rej(new Error('Mất kết nối khi tải video lên'));
+        x.send(file);
       });
-
-      if (!uploadResponse.ok) {
-        throw new Error(`Upload thất bại: ${uploadResponse.statusText}`);
-      }
 
       url = sb.storage.from(CFG.bucket).getPublicUrl(fileName).data.publicUrl;
     }
@@ -961,7 +964,7 @@ async function saveLesson(e) {
     console.error(err);
     toast("Lỗi upload: " + (err.message || "Không thể tải file lên"));
   } finally {
-    btn.disabled = false;
+    btn.disabled = false; btn.textContent = btnTxt;
   }
 }
 
